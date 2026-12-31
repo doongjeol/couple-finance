@@ -59,8 +59,9 @@ create table if not exists transactions (
   memo text check (char_length(memo) <= 200),
   occurred_on date not null default current_date,
   -- 'discord' rows are written by the sync cron job (see api/cron/discord-sync), never
-  -- by a signed-in user directly.
-  source text not null default 'manual' check (source in ('manual', 'discord')),
+  -- by a signed-in user directly. 'banksalad' rows come from the xlsx import at
+  -- /dashboard/import (personal spending, not reflected in Discord).
+  source text not null default 'manual' check (source in ('manual', 'discord', 'banksalad')),
   source_message_id text,
   created_at timestamptz not null default now()
 );
@@ -75,11 +76,12 @@ alter table transactions add constraint transactions_category_check
   ));
 alter table transactions add column if not exists source text not null default 'manual';
 alter table transactions drop constraint if exists transactions_source_check;
-alter table transactions add constraint transactions_source_check check (source in ('manual', 'discord'));
+alter table transactions add constraint transactions_source_check check (source in ('manual', 'discord', 'banksalad'));
 alter table transactions add column if not exists source_message_id text;
 
 create index if not exists transactions_household_id_idx on transactions(household_id);
--- Idempotency: the same Discord message is never imported twice, even if the sync
+-- Idempotency: the same Discord message (or the same BankSalad row, keyed by its own
+-- date/time/amount/content) is never imported twice, even on re-upload or if the sync
 -- job's cursor update fails after a partial batch insert and it re-fetches overlap.
 create unique index if not exists transactions_household_source_message_idx
   on transactions(household_id, source_message_id)
