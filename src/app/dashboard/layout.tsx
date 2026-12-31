@@ -1,18 +1,13 @@
-import { createClient } from "@/lib/supabase/server";
 import { signOut } from "@/app/actions";
 import { NavLinks } from "@/components/nav-links";
-import { getHouseholdContext, memberLabel } from "@/lib/household";
+import { getCurrentUser, getHouseholdContext, memberLabel } from "@/lib/household";
 
 export default async function DashboardLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  const household = await getHouseholdContext();
+  const [user, household] = await Promise.all([getCurrentUser(), getHouseholdContext()]);
   const displayLabel = household ? memberLabel(household.me) : user?.email;
 
   return (
