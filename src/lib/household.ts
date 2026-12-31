@@ -36,13 +36,19 @@ export const getHouseholdContext = cache(async (): Promise<HouseholdContext | nu
   const user = await getCurrentUser();
   if (!user) return null;
 
-  const { data: profile } = await supabase
+  const { data: profile, error: profileError } = await supabase
     .from("profiles")
     .select("household_id")
     .eq("id", user.id)
     .maybeSingle();
 
-  if (!profile?.household_id) return null;
+  if (profileError) {
+    console.error("[getHouseholdContext] profile query error", user.id, profileError);
+  }
+  if (!profile?.household_id) {
+    console.error("[getHouseholdContext] no household_id", user.id, JSON.stringify(profile));
+    return null;
+  }
 
   const [{ data: household }, { data: members }] = await Promise.all([
     supabase.from("households").select("invite_code").eq("id", profile.household_id).single(),
