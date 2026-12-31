@@ -222,14 +222,31 @@ drop policy if exists "owners can upsert their tax trackers" on tax_trackers;
 drop policy if exists "owners can update their tax trackers" on tax_trackers;
 drop policy if exists "owners can delete their tax trackers" on tax_trackers;
 
+-- Looks up the caller's own household_id as a SECURITY DEFINER function so
+-- policies can use it without querying `profiles` directly. A policy that
+-- subqueries the very table it protects (or a table whose own policy does)
+-- makes Postgres re-evaluate that policy for the subquery, which re-runs the
+-- same subquery again — infinite recursion (error 42P17). Routing the lookup
+-- through a definer-rights function breaks that cycle.
+create or replace function my_household_id()
+returns uuid
+language sql
+security definer
+stable
+set search_path = public, pg_temp
+as $$
+  select household_id from profiles where id = auth.uid();
+$$;
+
+revoke all on function my_household_id() from public;
+grant execute on function my_household_id() to authenticated;
+
 -- Members can read their own household row. There is intentionally NO insert/update
 -- policy here: all writes go through the SECURITY DEFINER functions below, so the
 -- app's client-side Supabase key (which only ever acts as the signed-in user) can
 -- never create a household for someone else or move a partner's household_id around.
 create policy "members can view own household" on households
-  for select using (
-    id in (select household_id from profiles where id = auth.uid())
-  );
+  for select using (id = my_household_id());
 
 -- Profiles: a user can read their own row, plus their household partner's row (so the
 -- UI can show "이재훈"/"김다인" instead of raw emails). No direct insert/update policy
@@ -237,22 +254,18 @@ create policy "members can view own household" on households
 create policy "household members can view profiles" on profiles
   for select using (
     id = auth.uid()
-    or household_id in (
-      select p.household_id from profiles p where p.id = auth.uid() and p.household_id is not null
-    )
+    or household_id = my_household_id()
   );
 
 -- Transactions: both partners can see every transaction in their shared household,
 -- but each entry can only be added/deleted by the spouse who logged it.
 create policy "household members can view transactions" on transactions
-  for select using (
-    household_id in (select household_id from profiles where id = auth.uid())
-  );
+  for select using (household_id = my_household_id());
 
 create policy "household members can insert transactions" on transactions
   for insert with check (
     user_id = auth.uid()
-    and household_id in (select household_id from profiles where id = auth.uid())
+    and household_id = my_household_id()
   );
 
 create policy "owners can delete their transactions" on transactions
@@ -262,28 +275,24 @@ create policy "owners can delete their transactions" on transactions
 -- of a shared household budget), but each row can only be written by the spouse it
 -- belongs to — never by their partner.
 create policy "household members can view fixed items" on fixed_items
-  for select using (
-    household_id in (select household_id from profiles where id = auth.uid())
-  );
+  for select using (household_id = my_household_id());
 
 create policy "owners can insert their fixed items" on fixed_items
   for insert with check (
     user_id = auth.uid()
-    and household_id in (select household_id from profiles where id = auth.uid())
+    and household_id = my_household_id()
   );
 
 create policy "owners can delete their fixed items" on fixed_items
   for delete using (user_id = auth.uid());
 
 create policy "household members can view budgets" on budgets
-  for select using (
-    household_id in (select household_id from profiles where id = auth.uid())
-  );
+  for select using (household_id = my_household_id());
 
 create policy "owners can upsert their budgets" on budgets
   for insert with check (
     user_id = auth.uid()
-    and household_id in (select household_id from profiles where id = auth.uid())
+    and household_id = my_household_id()
   );
 
 create policy "owners can update their budgets" on budgets
@@ -293,28 +302,24 @@ create policy "owners can delete their budgets" on budgets
   for delete using (user_id = auth.uid());
 
 create policy "household members can view net worth items" on net_worth_items
-  for select using (
-    household_id in (select household_id from profiles where id = auth.uid())
-  );
+  for select using (household_id = my_household_id());
 
 create policy "owners can insert their net worth items" on net_worth_items
   for insert with check (
     user_id = auth.uid()
-    and household_id in (select household_id from profiles where id = auth.uid())
+    and household_id = my_household_id()
   );
 
 create policy "owners can delete their net worth items" on net_worth_items
   for delete using (user_id = auth.uid());
 
 create policy "household members can view savings goals" on savings_goals
-  for select using (
-    household_id in (select household_id from profiles where id = auth.uid())
-  );
+  for select using (household_id = my_household_id());
 
 create policy "owners can insert their savings goals" on savings_goals
   for insert with check (
     user_id = auth.uid()
-    and household_id in (select household_id from profiles where id = auth.uid())
+    and household_id = my_household_id()
   );
 
 create policy "owners can update their savings goals" on savings_goals
@@ -324,14 +329,12 @@ create policy "owners can delete their savings goals" on savings_goals
   for delete using (user_id = auth.uid());
 
 create policy "household members can view tax trackers" on tax_trackers
-  for select using (
-    household_id in (select household_id from profiles where id = auth.uid())
-  );
+  for select using (household_id = my_household_id());
 
 create policy "owners can upsert their tax trackers" on tax_trackers
   for insert with check (
     user_id = auth.uid()
-    and household_id in (select household_id from profiles where id = auth.uid())
+    and household_id = my_household_id()
   );
 
 create policy "owners can update their tax trackers" on tax_trackers
